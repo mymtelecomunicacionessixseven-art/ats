@@ -62,6 +62,7 @@ button:disabled{opacity:.6}
 .error{color:var(--mal);font-weight:600;min-height:1.4em}
 ul,ol{padding-left:22px;margin:8px 0}
 li{margin-bottom:6px}
+#verHojas img{display:block;width:100%;border:1px solid var(--borde);margin-bottom:12px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -150,11 +151,20 @@ li{margin-bottom:6px}
   <section id="p-fin">
     <h2>ATS firmado</h2>
     <div id="resultadoFin"></div>
-    <p class="nota">Falta enviarlo: elige WhatsApp y el chat de tu supervisor.</p>
-    <button class="ancho wa" id="btnEnviar">Enviar PDF</button>
+    <p class="nota">Falta enviarlo a tu supervisor. Quien tenga el link puede ver el documento con tus datos.</p>
+    <button class="ancho wa" id="btnLinkWa">Enviar link por WhatsApp</button>
+    <button class="ancho sec" id="btnLinkCopiar">Copiar link</button>
+    <button class="ancho sec" id="btnEnviar">Enviar PDF</button>
     <button class="ancho sec" id="btnBajar">Descargar PDF</button>
     <button class="ancho sec" id="btnNuevo">Hacer otro ATS</button>
     <p class="nota" id="msgFin" role="status"></p>
+  </section>
+  <section id="p-ver">
+    <h2>ATS recibido</h2>
+    <div id="verResumen"></div>
+    <button class="ancho" id="btnVerBajar" disabled>Descargar PDF</button>
+    <p class="nota" id="msgVer" role="status"></p>
+    <div id="verHojas"></div>
   </section>
   <p class="error" id="error" role="alert"></p>
 </main>
@@ -207,7 +217,8 @@ const fechaPe = f => f.split('-').reverse().join('/');
 
 let perfil = leer('ats.perfil'), E = leer('ats.borrador'), paso = 0;
 const nuevo = () => ({ c: { ...perfil, trabajo: 'Instalación de fibra óptica en domicilio', fecha: hoy(), hora: ahora(), supervisor: E?.c.supervisor || '', telSup: E?.c.telSup || '' }, v: {}, p: {}, leido: false, paso: 0 });
-const guardar = () => { E.paso = paso; guardarEn('ats.borrador', E); };
+let visor = false;
+const guardar = () => { if (visor) return; E.paso = paso; guardarEn('ats.borrador', E); };
 
 // ---------- Listas ----------
 const opciones = (g, i, textos, na) => `<div class="ops" role="radiogroup">${[['S', 'si', textos[0]], ['N', 'no', textos[1]], ...(na ? [['X', 'na', 'N/A']] : [])].map(([v, k, t]) => `<label><input type="radio" name="${g}${i}" value="${v}"><span class="${k}">${t}</span></label>`).join('')}</div>`;
@@ -292,19 +303,25 @@ $('#btnSeguir').onclick = () => {
   if (!validar()) return;
   if (paso < 4) return mostrar(paso + 1);
   E.firma = lzTec.imagen(); E.firmaAco = E.c.acomp?.trim() ? lzAco.imagen() : '';
+  E.t1 = lzTec.datos(); E.t2 = E.firmaAco ? lzAco.datos() : 0;
   E.firmado = new Date().toISOString(); E.enviado = false;
   guardar(); mostrar('fin'); prepararPdf();
 };
 
 // ---------- Firma con el dedo ----------
 function crearLienzo(lz) {
-  const L = { hay: false }; let x, traza = false;
-  L.limpiar = () => { const r = lz.getBoundingClientRect(); lz.width = r.width * 2; lz.height = r.height * 2; x = lz.getContext('2d'); x.lineWidth = 5; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#0b2a6f'; L.hay = false; };
+  const L = { hay: false, trazos: [] }; let x, traza = false, u;
+  L.limpiar = () => { const r = lz.getBoundingClientRect(); lz.width = r.width * 2; lz.height = r.height * 2; x = lz.getContext('2d'); x.lineWidth = 5; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#0b2a6f'; L.hay = false; L.trazos = []; };
   const pos = e => { const r = lz.getBoundingClientRect(); return [(e.clientX - r.left) * lz.width / r.width, (e.clientY - r.top) * lz.height / r.height]; };
-  lz.onpointerdown = e => { traza = true; try { lz.setPointerCapture(e.pointerId); } catch (_) {} x.beginPath(); x.moveTo(...pos(e)); };
-  lz.onpointermove = e => { if (traza) { x.lineTo(...pos(e)); x.stroke(); L.hay = true; } };
+  lz.onpointerdown = e => { traza = true; try { lz.setPointerCapture(e.pointerId); } catch (_) {} u = pos(e); x.beginPath(); x.moveTo(...u); L.trazos.push([u.map(Math.round)]); };
+  lz.onpointermove = e => {
+    if (!traza) return;
+    const p = pos(e); x.lineTo(...p); x.stroke(); L.hay = true;
+    if (Math.hypot(p[0] - u[0], p[1] - u[1]) >= 5) { u = p; L.trazos.at(-1).push(p.map(Math.round)); }
+  };
   lz.onpointerup = lz.onpointercancel = () => { traza = false; };
   L.imagen = () => lz.toDataURL('image/png');
+  L.datos = () => [lz.width, lz.height, L.trazos.map(t => t.flat())];
   return L;
 }
 const lzTec = crearLienzo($('#lzTec')), lzAco = crearLienzo($('#lzAco'));
@@ -407,12 +424,14 @@ function armarPdf(jpegs) {
   return new Blob(partes, { type: 'application/pdf' });
 }
 let pdf = null;
+const limpio = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40);
+const aArchivo = hojas => new File([armarPdf(hojas)], `ATS_${E.c.fecha}_${limpio(E.c.orden)}_${limpio(E.c.nombre)}.pdf`, { type: 'application/pdf' });
 // Se arma al firmar: el celular solo deja compartir archivos justo después de tocar el botón.
 async function prepararPdf() {
+  prepararEnlace();
   pdf = null; $('#btnEnviar').disabled = $('#btnBajar').disabled = true; $('#msgFin').textContent = 'Preparando PDF…';
   try {
-    const limpio = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40);
-    pdf = new File([armarPdf(await dibujar())], `ATS_${E.c.fecha}_${limpio(E.c.orden)}_${limpio(E.c.nombre)}.pdf`, { type: 'application/pdf' });
+    pdf = aArchivo(await dibujar());
     $('#msgFin').textContent = E.enviado ? 'Ya compartiste este ATS.' : '';
     $('#btnEnviar').disabled = $('#btnBajar').disabled = false;
   } catch (e) { $('#msgFin').textContent = 'No se pudo crear el PDF: ' + e.message; }
@@ -420,12 +439,71 @@ async function prepararPdf() {
 function bajar() { const a = document.createElement('a'); a.href = URL.createObjectURL(pdf); a.download = pdf.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); }
 $('#btnBajar').onclick = bajar;
 $('#btnEnviar').onclick = async () => {
-  const texto = `ATS de ${E.c.nombre}, orden ${E.c.orden}, ${fechaPe(E.c.fecha)}. ${problemas().length ? 'NO EMPEZAR: hay puntos sin cumplir.' : 'Conforme para empezar.'}`;
+  const texto = textoEnvio();
   if (navigator.canShare?.({ files: [pdf] })) {
     try { await navigator.share({ files: [pdf], text: texto }); E.enviado = true; guardar(); $('#msgFin').textContent = 'PDF compartido. Confirma en WhatsApp que se envió.'; } catch (e) { if (e.name !== 'AbortError') { bajar(); $('#msgFin').textContent = 'No se pudo compartir. El PDF se descargó: adjúntalo en WhatsApp.'; } }
   } else { bajar(); $('#msgFin').textContent = 'El PDF se descargó. Adjúntalo en el chat de tu supervisor.'; }
 };
 $('#btnNuevo').onclick = () => { if (!E.enviado && !confirm('Este ATS todavía no se compartió. ¿Empezar otro de todos modos?')) return; empezar(true); };
+
+// ---------- Envío por link ----------
+// El documento viaja comprimido después del # del link: no pasa por ningún servidor.
+// Si cambian VERIF, PASOS o PARAR, subir FORMATO: un link viejo no debe mostrarse con textos nuevos.
+const FORMATO = 1;
+const textoEnvio = () => `ATS de ${E.c.nombre}, orden ${E.c.orden}, ${fechaPe(E.c.fecha)}. ${problemas().length ? 'NO EMPEZAR: hay puntos sin cumplir.' : 'Conforme para empezar.'}`;
+const aB64 = u => { let s = ''; for (const b of u) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const pasar = async (datos, flujo) => new Uint8Array(await new Response(new Blob([datos]).stream().pipeThrough(flujo)).arrayBuffer());
+const enFila = (g, n) => [...Array(n).keys()].map(i => E[g][i]).join('');
+let enlace = '';
+async function prepararEnlace() {
+  enlace = '';
+  const hay = !!E.t1;  // un ATS firmado con la versión anterior no tiene los trazos
+  $('#btnLinkWa').hidden = $('#btnLinkCopiar').hidden = !hay;
+  if (!hay) return;
+  $('#btnLinkWa').disabled = $('#btnLinkCopiar').disabled = true;
+  const crudo = new TextEncoder().encode(JSON.stringify({ f: FORMATO, c: E.c, v: enFila('v', VERIF.length), p: enFila('p', PASOS.length), d: E.firmado, t1: E.t1, t2: E.t2 }));
+  // Los celulares sin CompressionStream (iPhone anterior a iOS 16.4) mandan el link sin comprimir.
+  const hash = window.CompressionStream ? '#d=' + aB64(await pasar(crudo, new CompressionStream('deflate-raw'))) : '#j=' + aB64(crudo);
+  enlace = location.origin + location.pathname + hash;
+  $('#btnLinkWa').disabled = $('#btnLinkCopiar').disabled = false;
+}
+$('#btnLinkWa').onclick = () => {
+  const d = (E.c.telSup || '').replace(/\D/g, ''), tel = d.length === 9 ? '51' + d : d.length > 9 ? d : '';
+  open(`https://wa.me/${tel}?text=${encodeURIComponent(textoEnvio() + '\n\nVer el documento firmado:\n' + enlace)}`, '_blank');
+  E.enviado = true; guardar(); $('#msgFin').textContent = 'Se abrió WhatsApp. Toca enviar en el chat para que llegue.';
+};
+$('#btnLinkCopiar').onclick = async () => {
+  try { await navigator.clipboard.writeText(enlace); $('#msgFin').textContent = 'Link copiado. Pégalo en el chat de tu supervisor.'; E.enviado = true; guardar(); }
+  catch (e) { prompt('Copia este link:', enlace); }
+};
+const deTrazos = ([w, h, ts]) => {
+  const c = document.createElement('canvas'); c.width = Math.min(w, 2000); c.height = Math.min(h, 1000);
+  const x = c.getContext('2d'); x.lineWidth = 5; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#0b2a6f';
+  for (const t of ts) { x.beginPath(); x.moveTo(t[0], t[1]); for (let i = 2; i < t.length; i += 2) x.lineTo(t[i], t[i + 1]); x.stroke(); }
+  return c.toDataURL('image/png');
+};
+async function abrirRecibido() {
+  visor = true; mostrar('ver');
+  try {
+    let u = Uint8Array.from(atob(location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    if (location.hash.startsWith('#d=')) u = await pasar(u, new DecompressionStream('deflate-raw'));
+    const r = JSON.parse(new TextDecoder().decode(u));
+    if (r.f !== FORMATO) throw new Error('formato');
+    if (!/^[SNX]+$/.test(r.v + r.p) || r.v.length !== VERIF.length || r.p.length !== PASOS.length) throw new Error('incompleto');
+    E = { c: r.c, v: [...r.v], p: [...r.p], firmado: r.d, firma: deTrazos(r.t1), firmaAco: r.t2 ? deTrazos(r.t2) : '' };
+    const m = problemas(), c = E.c;
+    $('#verResumen').innerHTML = (m.length ? `<div class="aviso mal">NO EMPEZAR EL TRABAJO<ul>${m.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '<div class="aviso ok">Conforme para empezar</div>')
+      + `<div class="tarjeta"><div class="tit">${esc(c.nombre)}</div>${esc(c.trabajo)}<br>Orden ${esc(c.orden)}<br>${esc(c.direccion)}, ${esc(c.distrito)}<br><span class="peque">Firmado el ${esc(new Date(r.d).toLocaleString('es-PE'))}</span></div>`;
+    const hojas = await dibujar();
+    pdf = aArchivo(hojas); $('#btnVerBajar').disabled = false;
+    $('#verHojas').innerHTML = hojas.map((h, i) => `<img src="${h}" alt="Página ${i + 1} del ATS">`).join('');
+  } catch (e) {
+    $('#verResumen').innerHTML = `<div class="aviso mal">${e.message === 'formato' ? 'Este link es de otra versión del formato. Pide el PDF al técnico.' : 'El link está incompleto o dañado. Pide al técnico que lo envíe de nuevo.'}</div>`;
+    $('#btnVerBajar').hidden = true;
+  }
+}
+$('#btnVerBajar').onclick = bajar;
+addEventListener('hashchange', () => location.reload());
 
 // ---------- Entrada con DNI ----------
 const deB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -457,7 +535,8 @@ function empezar(deCero) {
   if (E.firmado) { mostrar('fin'); prepararPdf(); } else mostrar(E.paso || 0);
 }
 // Un borrador de otro día no sirve: el ATS vale solo para el día. Uno firmado se conserva hasta empezar otro.
-if (E && (E.firmado || E.c.fecha === hoy())) empezar(false);
+if (/^#[dj]=/.test(location.hash)) abrirRecibido();
+else if (E && (E.firmado || E.c.fecha === hoy())) empezar(false);
 else if (perfil) empezar(true);
 else mostrar('entrada');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
