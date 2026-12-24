@@ -87,9 +87,11 @@ li{margin-bottom:6px}
     <div class="tarjeta">
       <div id="cajaManual"><label class="campo">Nombre completo<input data-c="nombre" data-ob></label><label class="campo">DNI<input data-c="dni" data-ob inputmode="numeric" maxlength="8"></label></div>
       <div id="cajaYo" style="margin-bottom:12px"><span class="tit" id="yo"></span> <button class="enlace" id="btnOtro" type="button">No soy yo</button></div>
+      <label class="campo" id="cajaElegir" hidden>Elige la orden<select id="elegir"></select></label>
       <label class="campo">Placa de la unidad<input data-c="placa" autocomplete="off"></label>
-      <label class="campo">Trabajo<select data-c="trabajo"><option>Instalación de fibra óptica</option><option>Atención de avería</option><option>Traslado de servicio</option></select></label>
+      <label class="campo">Trabajo<select data-c="trabajo"><option>Instalación de fibra óptica</option><option>Atención de avería</option><option>Traslado de servicio</option><option>Mantenimiento o rutina</option></select></label>
       <label class="campo">N.º de orden<input data-c="orden" data-ob autocomplete="off"></label>
+      <label class="campo">Abonado<input data-c="abonado" autocomplete="off"></label>
       <label class="campo">Dirección y distrito<input data-c="direccion" data-ob autocomplete="off"></label>
     </div>
     <div class="tarjeta">
@@ -188,7 +190,37 @@ document.addEventListener('input', e => {
   guardar();
 });
 
+// ---------- Órdenes del día (llegan en el link que envía la oficina desde la Torre) ----------
+const TRABAJOS = [...$('[data-c="trabajo"]').options].map(o => o.value);
+let ordenes = leer('ats.ordenes');
+function pintarOrdenes() {
+  const l = ordenes?.dia === hoy() ? ordenes.o : [];
+  $('#cajaElegir').hidden = !l.length;
+  $('#elegir').innerHTML = '<option value="">Escribir otra orden</option>' + l.map((o, i) => `<option value="${i}">${esc(o[0])} · ${esc(o[2])}</option>`).join('');
+  const i = l.findIndex(o => o[0] === E.c.orden);
+  $('#elegir').value = i < 0 ? '' : i;
+}
+$('#elegir').onchange = e => {
+  const o = e.target.value === '' ? ['', '', '', '', 0] : ordenes.o[e.target.value];
+  Object.assign(E.c, { orden: o[0], abonado: [o[1], o[2]].filter(Boolean).join(' · '), direccion: o[3], trabajo: TRABAJOS[o[4]] || TRABAJOS[0] });
+  $$('#p-0 .falta').forEach(x => x.classList.remove('falta'));
+  volcar(); guardar();
+};
+async function recibirOrdenes() {
+  try {
+    const u = await pasar(Uint8Array.from(atob(location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), new DecompressionStream('deflate-raw'));
+    const r = JSON.parse(new TextDecoder().decode(u));
+    if (r.f !== 1 || !Array.isArray(r.o)) throw 0;
+    ordenes = { dia: r.dia, o: r.o.map(o => [...o.slice(0, 4).map(v => String(v ?? '')), +o[4] || 0]) };
+    guardarEn('ats.ordenes', ordenes);
+    if (r.dia !== hoy()) alert(`Estas órdenes son del ${fechaPe(String(r.dia))}. Aparecerán solo ese día.`);
+  } catch (e) { alert('No se pudieron leer las órdenes del link. Puedes escribir los datos a mano o pedir que lo envíen de nuevo.'); }
+  // Se quita del link para no volver a cargarlo ni dejar los datos a la vista.
+  history.replaceState(null, '', location.pathname);
+}
+
 function volcar() {
+  pintarOrdenes();
   $$('[data-c]').forEach(i => { i.value = E.c[i.dataset.c] ?? ''; });
   $$('input[type=radio]').forEach(r => { r.checked = E[r.name[0]][r.name.slice(1)] === r.value; });
   if (!$('#conAcomp').checked || E.c.acomp) $('#conAcomp').checked = !!E.c.acomp;
@@ -334,6 +366,7 @@ async function dibujar() {
   titulo('1. Trabajo');
   fila(['Técnico', c.nombre, 'DNI', c.dni], m4); fila(['Cargo', c.cargo || 'Técnico', 'Unidad / placa', [c.unidad, c.placa].filter(Boolean).join(' · ') || '-'], m4);
   fila(['Trabajo', c.trabajo, 'N.º de orden', c.orden], m4);
+  if (c.abonado) fila(['Abonado', c.abonado], [110, A - 110]);
   fila(['Dirección', c.direccion, 'Fecha y hora', new Date(E.firmado).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })], m4);
   fila(['Supervisor', c.supervisor, 'Celular', c.telSup || '-'], m4);
   if (c.acomp?.trim()) fila(['Acompañante', c.acomp, 'DNI', c.acompDni], m4);
@@ -444,7 +477,7 @@ async function abrirRecibido() {
     E = { c: r.c, v: [...r.v], firmado: r.d, firma: deTrazos(r.t1), firmaAco: r.t2 ? deTrazos(r.t2) : '' };
     const m = problemas(), c = E.c;
     $('#verResumen').innerHTML = (m.length ? `<div class="aviso mal">NO EMPEZAR EL TRABAJO. No cumple:<ul>${m.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '<div class="aviso ok">Conforme para empezar</div>')
-      + `<div class="tarjeta"><div class="tit">${esc(c.nombre)}</div>${esc(c.trabajo)}<br>Orden ${esc(c.orden)}<br>${esc(c.direccion)}<br><span class="peque">Firmado el ${esc(new Date(r.d).toLocaleString('es-PE'))}</span></div>`;
+      + `<div class="tarjeta"><div class="tit">${esc(c.nombre)}</div>${esc(c.trabajo)}<br>Orden ${esc(c.orden)}${c.abonado ? `<br>Abonado ${esc(c.abonado)}` : ''}<br>${esc(c.direccion)}<br><span class="peque">Firmado el ${esc(new Date(r.d).toLocaleString('es-PE'))}</span></div>`;
     const hojas = await dibujar();
     pdf = aArchivo(hojas); $('#btnVerBajar').disabled = false;
     $('#verHojas').innerHTML = hojas.map((h, i) => `<img src="${h}" alt="Página ${i + 1} del ATS">`).join('');
@@ -478,7 +511,7 @@ $('#btnEntrar').onclick = async () => {
 };
 $('#dniEntrada').onkeydown = e => { if (e.key === 'Enter') $('#btnEntrar').click(); };
 $('#btnManual').onclick = () => { perfil = { dni: $('#dniEntrada').value.trim() }; empezar(true); };
-$('#btnOtro').onclick = () => { localStorage.removeItem('ats.perfil'); localStorage.removeItem('ats.borrador2'); perfil = E = null; $('#dniEntrada').value = ''; mostrar('entrada'); };
+$('#btnOtro').onclick = () => { localStorage.removeItem('ats.perfil'); localStorage.removeItem('ats.borrador2'); localStorage.removeItem('ats.ordenes'); perfil = E = ordenes = null; $('#dniEntrada').value = ''; mostrar('entrada'); };
 
 function empezar(deCero) {
   if (deCero) { E = nuevo(); $('#conAcomp').checked = false;$$('.falta').forEach(x => x.classList.remove('falta')); }
@@ -486,10 +519,15 @@ function empezar(deCero) {
   if (E.firmado) { mostrar('fin'); prepararPdf(); } else mostrar(E.paso || 0);
 }
 // Un borrador de otro día no sirve: el ATS vale solo para el día. Uno firmado se conserva hasta empezar otro.
-if (/^#[dj]=/.test(location.hash)) abrirRecibido();
-else if (E && (E.firmado || E.c.fecha === hoy())) empezar(false);
-else if (perfil) empezar(true);
-else mostrar('entrada');
+async function iniciar() {
+  if (/^#[dj]=/.test(location.hash)) return abrirRecibido();
+  if (location.hash.startsWith('#o=')) await recibirOrdenes();
+  else if (ordenes && ordenes.dia < hoy()) { ordenes = null; localStorage.removeItem('ats.ordenes'); }
+  if (E && (E.firmado || E.c.fecha === hoy())) empezar(false);
+  else if (perfil) empezar(true);
+  else mostrar('entrada');
+}
+iniciar();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>

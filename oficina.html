@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="icono-192.png">
+<title>ATS · Botón para la Torre</title>
+<style>
+body{font:16px/1.5 system-ui,Segoe UI,Arial,sans-serif;max-width:640px;margin:0 auto;padding:24px 16px;color:#1b2333;background:#f4f6fa}
+h1{font-size:22px}
+#boton{display:inline-block;background:#1d5fd1;color:#fff;font-weight:600;padding:12px 20px;border-radius:10px;text-decoration:none;cursor:grab}
+li{margin-bottom:8px}
+</style>
+</head>
+<body>
+<h1>Enviar las órdenes del día al ATS</h1>
+<p>Arrastra este botón a la barra de marcadores de Chrome (se muestra con Ctrl + Shift + B). Se hace una sola vez.</p>
+<p><a id="boton" href="#">ATS del día</a></p>
+<ol>
+  <li>Abre la Torre con tu sesión.</li>
+  <li>Toca <b>ATS del día</b> en la barra de marcadores.</li>
+  <li>Toca <b>WhatsApp</b> al lado de cada técnico y envía el mensaje.</li>
+</ol>
+<p>Cada link lleva solo las órdenes de ese técnico. Los datos de los clientes no se guardan en esta página.</p>
+<script>
+// Se ejecuta dentro de la Torre, con la sesión de quien toca el marcador. Solo lee; no cambia nada.
+async function atsDelDia() {
+  const ATS = 'https://mymtelecomunicacionessixseven-art.github.io/ats/';
+  if (!location.hostname.startsWith('torre.')) { alert('Abre primero la Torre y vuelve a tocar "ATS del día".'); return; }
+  document.getElementById('ats-panel')?.remove();
+  const nodo = (t, css, txt, padre) => { const e = document.createElement(t); e.style.cssText = css; if (txt) e.textContent = txt; padre?.append(e); return e; };
+  const p = nodo('div', 'position:fixed;top:20px;right:20px;box-sizing:border-box;width:430px;max-width:calc(100vw - 40px);max-height:90vh;overflow:auto;z-index:2147483647;background:#fff;color:#1b2333;border:1px solid #aab3c5;border-radius:12px;box-shadow:0 8px 40px #0006;padding:16px;font:15px/1.4 system-ui,Arial,sans-serif', '', document.body);
+  p.id = 'ats-panel';
+  const cab = nodo('div', 'display:flex;gap:8px;align-items:center;margin-bottom:10px', '', p);
+  nodo('b', 'flex:1;font-size:17px', 'ATS del día', cab);
+  const dia = nodo('input', 'font:inherit;padding:4px;border:1px solid #aab3c5;border-radius:6px;color:#1b2333;background:#fff', '', cab);
+  dia.type = 'date'; dia.value = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  const x = nodo('button', 'font:inherit;padding:4px 10px;cursor:pointer', 'Cerrar', cab); x.onclick = () => p.remove();
+  const lista = nodo('div', '', '', p);
+  const pedir = async u => { const r = await fetch(u); if (!r.ok) throw new Error(r.status === 401 ? 'Inicia sesión en la Torre.' : 'La Torre respondió ' + r.status + '.'); return r.json(); };
+  const comprimir = async t => {
+    const u = new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    let s = ''; for (const b of u) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const limpio = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  // Número del trabajo en la lista del formulario (TRABAJOS en index.html).
+  const trabajo = t => /AVER/i.test(t) ? 1 : /TRASL/i.test(t) ? 2 : /INSTAL/i.test(t) ? 0 : 3;
+  async function cargar() {
+    lista.textContent = 'Leyendo órdenes…';
+    try {
+      const f = dia.value, [b, t] = await Promise.all([pedir(`/api/buscar?desde=${f}&hasta=${f}`), pedir('/api/tecnicos')]);
+      const tecnicos = Array.isArray(t) ? t : t.tecnicos || Object.values(t).find(Array.isArray) || [];
+      const grupos = {}; let sin = 0;
+      for (const o of b.ordenes) {
+        if (/ANULADO|COMPLETO/.test(o.estado)) continue;
+        if (!o.tecnicoId) { sin++; continue; }
+        (grupos[o.tecnicoId] ||= []).push(o);
+      }
+      lista.textContent = '';
+      const ids = Object.keys(grupos);
+      nodo('div', 'color:#5b6475;margin-bottom:8px', ids.length ? `${ids.length} técnicos con órdenes por hacer.${sin ? ` ${sin} órdenes sin técnico no se incluyen.` : ''}` : 'No hay órdenes por hacer en esta fecha.', lista);
+      const filas = await Promise.all(ids.map(async id => {
+        const os = grupos[id].sort((a, c) => String(a.franja || '').localeCompare(String(c.franja || '')));
+        const tec = tecnicos.find(z => z.id === id) || {}, nombre = limpio(tec.nombre || os[0].tecnico);
+        const datos = { f: 1, dia: f, o: os.map(o => [limpio(o.os), limpio(o.abonado), limpio(o.cliente), [limpio(o.direccion), limpio(o.distrito)].filter(Boolean).join(', '), trabajo(o.tipo || '')]) };
+        return { nombre, n: os.length, tel: limpio(tec.celular).replace(/\D/g, ''), link: ATS + '#o=' + await comprimir(JSON.stringify(datos)) };
+      }));
+      for (const r of filas.sort((a, c) => a.nombre.localeCompare(c.nombre))) {
+        const fila = nodo('div', 'display:flex;gap:6px;align-items:center;padding:8px 0;border-top:1px solid #d9dee8', '', lista);
+        nodo('span', 'flex:1', `${r.nombre} (${r.n})`, fila);
+        const tel = r.tel.length === 9 ? '51' + r.tel : r.tel;
+        const w = nodo('a', 'background:#14783f;color:#fff;padding:6px 10px;border-radius:8px;text-decoration:none;font-weight:600', 'WhatsApp', fila);
+        w.target = '_blank'; w.rel = 'noopener';
+        w.href = `https://wa.me/${tel}?text=${encodeURIComponent(`Hola, estas son tus órdenes del ${f.split('-').reverse().join('/')} para el ATS. Ábrelo y haz un ATS antes de empezar cada una:\n${r.link}`)}`;
+        w.addEventListener('click', () => { w.textContent = 'Abierto'; w.style.background = '#5b6475'; });
+        const c = nodo('button', 'font:inherit;padding:5px 8px;cursor:pointer', 'Copiar', fila);
+        c.onclick = async () => { try { await navigator.clipboard.writeText(r.link); c.textContent = 'Copiado'; } catch (e) { prompt('Copia este link:', r.link); } };
+      }
+    } catch (e) { lista.textContent = 'No se pudo cargar: ' + e.message; }
+  }
+  dia.onchange = cargar;
+  await cargar();
+}
+const boton = document.getElementById('boton');
+boton.href = 'javascript:' + encodeURIComponent(`(${atsDelDia})();void 0`);
+boton.onclick = e => { e.preventDefault(); alert('No lo toques aquí: arrástralo a la barra de marcadores.'); };
+</script>
+</body>
+</html>
