@@ -41,6 +41,7 @@ input.falta{border:2px solid var(--mal)}
 .ops input:checked+.no{background:var(--mal);border-color:var(--mal);color:#fff}
 .ops input:checked+.na{background:var(--gris);border-color:var(--gris);color:#fff}
 .tit{font-weight:600}
+h3{font-size:15px;color:var(--azul);margin:18px 0 8px}
 .peque{font-size:14px;color:var(--gris)}
 .nivel{display:inline-block;font-size:12px;font-weight:700;border-radius:10px;padding:2px 9px}
 .Alto{background:#fde8e6;color:var(--mal)}.Medio{background:#fff1d6;color:var(--warn)}.Bajo{background:#e3f5ea;color:var(--ok)}
@@ -83,7 +84,7 @@ li{margin-bottom:6px}
   </section>
 
   <section id="p-0">
-    <h2>1. Trabajo</h2>
+    <h2>1. Datos generales</h2>
     <div class="tarjeta">
       <div id="cajaManual"><label class="campo">Nombre completo<input data-c="nombre" data-ob></label><label class="campo">DNI<input data-c="dni" data-ob inputmode="numeric" maxlength="8"></label></div>
       <div id="cajaYo" style="margin-bottom:12px"><span class="tit" id="yo"></span> <button class="enlace" id="btnOtro" type="button">No soy yo</button></div>
@@ -103,14 +104,35 @@ li{margin-bottom:6px}
   </section>
 
   <section id="p-1">
-    <h2>2. Peligros y controles</h2>
-    <p class="nota">Revisa cada punto en el lugar. ¿Lo cumples?</p>
+    <h2>2. EPP, herramientas y equipos</h2>
+    <p class="nota">Revisa cada punto con tus propios ojos. N/A significa que este trabajo no lo necesita.</p>
     <div id="listaVer"></div>
-    <div class="tarjeta"><label class="campo">Otro peligro y cómo lo controlas (opcional)<textarea data-c="otros" rows="2"></textarea></label></div>
   </section>
 
   <section id="p-2">
-    <h2>3. Firma</h2>
+    <h2>3. Pasos, peligros y controles</h2>
+    <p class="nota">En cada paso, indica si puedes cumplir el control.</p>
+    <div id="listaPasos"></div>
+    <div class="tarjeta">
+      <label class="campo">Otros peligros que ves en el lugar<textarea data-c="otros" rows="2"></textarea></label>
+      <label class="campo">Cómo los vas a controlar<textarea data-c="otrosControl" rows="2"></textarea></label>
+    </div>
+  </section>
+
+  <section id="p-3">
+    <h2>4. Cuándo parar</h2>
+    <p class="nota">Puedes y debes detener el trabajo ante un peligro grave o inminente.</p>
+    <div class="tarjeta"><ul id="listaParar"></ul></div>
+    <div class="tarjeta">
+      <div class="tit">En caso de accidente</div>
+      <ol><li>Detén el trabajo y asegura la zona. Si hay contacto eléctrico, no toques a la persona hasta cortar la energía.</li><li>Llama a emergencias.</li><li>No muevas a quien cayó de altura, salvo peligro inmediato.</li><li>Avisa a tu supervisor.</li></ol>
+      <div class="tels"><a class="b sec" href="tel:106">SAMU 106</a><a class="b sec" href="tel:116">Bomberos 116</a><a class="b sec" href="tel:105">Policía 105</a></div>
+    </div>
+    <div class="tarjeta" id="cajaLeido"><label class="check"><input type="checkbox" id="leido"><span>Leí y entiendo cuándo debo detener el trabajo.</span></label></div>
+  </section>
+
+  <section id="p-4">
+    <h2>5. Firma</h2>
     <div id="resultado"></div>
     <div class="tarjeta">
       <div class="tit" id="nomFirma"></div>
@@ -123,7 +145,6 @@ li{margin-bottom:6px}
       <canvas class="lienzo" id="lzAco" aria-label="Recuadro para la firma del acompañante"></canvas>
       <button class="sec" type="button" id="limpiaAco">Borrar firma</button>
     </div>
-    <div class="tels"><a class="b sec" href="tel:106">SAMU 106</a><a class="b sec" href="tel:116">Bomberos 116</a><a class="b sec" href="tel:105">Policía 105</a></div>
   </section>
 
   <section id="p-fin">
@@ -150,17 +171,46 @@ li{margin-bottom:6px}
 
 <script>
 'use strict';
-// [tema, peligro, control, permite N/A]
-const VERIF = [
-  ['Mi estado', 'Cansancio, malestar, accidente sin cobertura', 'Descansado, sano, sin alcohol ni medicación que dé sueño, y con SCTR vigente', 0],
-  ['EPP', 'Golpes, cortes', 'Casco con barbiquejo, lentes, guantes, botas y chaleco puestos y en buen estado', 0],
-  ['Lugar y clima', 'Lluvia, viento, poste o muro inestable, zona insegura', 'Sin lluvia ni viento fuerte, poste y muro firmes, zona segura', 0],
-  ['Señalización', 'Atropello, caída de objetos sobre personas', 'Conos colocados y nadie debajo de la zona de trabajo', 1],
-  ['Electricidad', 'Descarga eléctrica', 'Detector de voltaje probado y distancia de los cables eléctricos en toda la ruta', 0],
-  ['Altura (desde 1.80 m)', 'Caída', 'Escalera en buen estado, firme y amarrada; arnés anclado a un punto resistente', 1],
-  ['Perforación', 'Tuberías o cables ocultos, polvo, ruido', 'Pared revisada con detector, taladro sin daños, mascarilla y protección auditiva', 1],
-  ['Fibra óptica', 'Astillas, luz láser', 'Restos en envase cerrado y nunca mirar la punta de la fibra', 1],
+// Grupos de la verificación: [título, [[punto, cuándo se usa, permite N/A]]]
+const GRUPOS = [
+  ['Equipo de protección personal (EPP)', [
+    ['Casco con barbiquejo', 'Trabajo exterior o en altura', 1],
+    ['Lentes de seguridad', 'Perforar, cortar cable o fibra', 1],
+    ['Botas y chaleco', 'Todo el trabajo', 0],
+    ['Guantes de badana o poliuretano', 'Tendido, carga y herramientas manuales', 1],
+    ['Guantes dieléctricos sin cortes ni perforaciones', 'Cerca de instalaciones eléctricas', 1],
+    ['Arnés, línea de vida, de anclaje y de posicionamiento', 'Desde 1.80 m de altura', 1],
+    ['Protección auditiva y mascarilla para polvo', 'Perforación con taladro percutor', 1],
+  ]],
+  ['Herramientas y equipos', [
+    ['Escalera de fibra de vidrio: peldaños, seguros y zapatas', 'Poste y fachada', 1],
+    ['Escalera tijera: bisagras y zapatas', 'Interior del domicilio', 1],
+    ['Taladro y extensión: cable y enchufe sin daños', 'Perforación', 1],
+    ['Detector de voltaje probado', 'Antes de tocar o perforar', 1],
+    ['Conos, barras retráctiles y banderín', 'Vereda o pista', 1],
+    ['Extintor y botiquín en la unidad', 'Todo el trabajo', 0],
+  ]],
+  ['Condición del trabajador', [
+    ['Estoy descansado, sano y sin alcohol ni medicación que dé sueño', 'Todo el trabajo', 0],
+    ['SCTR vigente', 'Todo el trabajo', 0],
+  ]],
 ];
+const VERIF = GRUPOS.flatMap(g => g[1]);
+// [paso, peligro, qué puede pasar, nivel, control]
+const PASOS = [
+  ['Traslado en la unidad', 'Tránsito, cansancio', 'Choque, atropello', 'Alto', 'Cinturón puesto, sin celular al manejar, respetar límites de velocidad, carga asegurada'],
+  ['Llegada y señalización', 'Vehículos, peatones, perros', 'Atropello, mordedura', 'Medio', 'Estacionar en lugar permitido, colocar conos y barras, pedir al cliente que guarde a sus mascotas'],
+  ['Descarga de escalera y materiales', 'Peso, posturas forzadas', 'Lumbalgia, golpes', 'Medio', 'Doblar rodillas, carga pegada al cuerpo, llevar la escalera entre dos cuando sea posible'],
+  ['Inspección de poste, fachada y ruta', 'Cables eléctricos, poste o muro en mal estado', 'Electrocución, caída de estructura', 'Alto', 'Mirar toda la ruta antes de subir, no apoyarse en poste inclinado o rajado, ubicar los cables eléctricos'],
+  ['Ascenso y trabajo en escalera', 'Altura mayor de 1.80 m', 'Caída a distinto nivel', 'Alto', 'Escalera firme y amarrada, tres puntos de contacto, arnés anclado a un punto resistente, compañero sujetando la base'],
+  ['Tendido del cable drop', 'Red eléctrica cercana, cable en tensión', 'Descarga eléctrica, golpe por latigazo', 'Alto', 'Mantener distancia de los cables eléctricos, no lanzar el cable sobre ellos, no cruzar la pista sin vigía'],
+  ['Uso de herramientas en altura', 'Caída de objetos', 'Golpes a terceros', 'Medio', 'Herramientas en cartuchera, zona inferior señalizada, nadie debajo'],
+  ['Perforación de pared', 'Tuberías y cables ocultos, polvo, ruido', 'Descarga eléctrica, proyección de partículas', 'Alto', 'Pasar el detector de voltaje, preguntar por las tuberías, usar lentes, mascarilla y protección auditiva'],
+  ['Corte, conexión y medición de fibra', 'Restos de fibra, luz láser, alcohol isopropílico', 'Astilla en piel u ojo, daño ocular, quemadura', 'Medio', 'Lentes puestos, restos en envase cerrado, nunca mirar la punta de la fibra, alcohol lejos del calor'],
+  ['Instalación y prueba del equipo', 'Tomacorriente dañado, cables en el piso', 'Descarga eléctrica, tropiezo', 'Medio', 'Revisar el tomacorriente, no manipular el tablero del cliente, fijar y ordenar los cables'],
+  ['Limpieza y retiro', 'Residuos, herramientas olvidadas', 'Cortes, tropiezos', 'Bajo', 'Recoger restos, contar herramientas, retirar los conos al final'],
+];
+const PARAR = ['Lluvia, viento fuerte o tormenta durante el trabajo exterior.', 'Poste inclinado, rajado o electrizado, o muro que no soporta la escalera.', 'No puedes mantener distancia de los cables eléctricos.', 'EPP o escalera en mal estado, o sin punto de anclaje para el arnés.', 'Mareo, cansancio o malestar.', 'Agresión, amenaza o zona insegura.'];
 const COMPROMISO = 'Revisé este ATS en el lugar de trabajo y aplicaré los controles. Si algo cambia o hay peligro, detengo el trabajo y aviso a mi supervisor.';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -171,13 +221,17 @@ const dos = n => String(n).padStart(2, '0');
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`; };
 const fechaPe = f => f.split('-').reverse().join('/');
 
-let perfil = leer('ats.perfil'), E = leer('ats.borrador2'), paso = 0;
-const nuevo = () => ({ c: { ...perfil, trabajo: 'Instalación de fibra óptica', fecha: hoy(), supervisor: E?.c.supervisor || '', telSup: E?.c.telSup || '' }, v: {}, paso: 0 });
+let perfil = leer('ats.perfil'), E = leer('ats.borrador3'), paso = 0;
+const nuevo = () => ({ c: { ...perfil, trabajo: 'Instalación de fibra óptica', fecha: hoy(), supervisor: E?.c.supervisor || '', telSup: E?.c.telSup || '' }, v: {}, p: {}, leido: false, paso: 0 });
 let visor = false;
-const guardar = () => { if (visor) return; E.paso = paso; guardarEn('ats.borrador2', E); };
+const guardar = () => { if (visor) return; E.paso = paso; guardarEn('ats.borrador3', E); };
 
 // ---------- Listas ----------
-$('#listaVer').innerHTML = VERIF.map(([t, pe, co, na], i) => `<div class="tarjeta" id="v${i}"><div class="tit">${t}</div><div class="peque">Peligro: ${pe}</div><div style="margin-top:4px">${co}</div><div class="ops" role="radiogroup" aria-label="${t}">${[['S', 'si', 'Sí'], ['N', 'no', 'No'], ...(na ? [['X', 'na', 'No aplica']] : [])].map(([v, k, n]) => `<label><input type="radio" name="v${i}" value="${v}"><span class="${k}">${n}</span></label>`).join('')}</div></div>`).join('');
+const opciones = (g, i, textos, na) => `<div class="ops" role="radiogroup">${[['S', 'si', textos[0]], ['N', 'no', textos[1]], ...(na ? [['X', 'na', 'N/A']] : [])].map(([v, k, t]) => `<label><input type="radio" name="${g}${i}" value="${v}"><span class="${k}">${t}</span></label>`).join('')}</div>`;
+let nv = 0;
+$('#listaVer').innerHTML = GRUPOS.map(([g, l]) => `<h3>${g}</h3>` + l.map(([t, u, na]) => { const i = nv++; return `<div class="tarjeta" id="v${i}"><div class="tit">${t}</div><div class="peque">${u}</div>${opciones('v', i, ['Sí', 'No'], na)}</div>`; }).join('')).join('');
+$('#listaPasos').innerHTML = PASOS.map(([t, pe, ri, n, co], i) => `<div class="tarjeta" id="p${i}"><div class="tit">${i + 1}. ${t}</div><span class="nivel ${n}">Riesgo ${n.toLowerCase()}</span><div class="peque" style="margin:6px 0"><b>Peligro:</b> ${pe}<br><b>Puede pasar:</b> ${ri}</div><div><b>Control:</b> ${co}.</div>${opciones('p', i, ['Cumplo', 'No puedo'], 1)}</div>`).join('');
+$('#listaParar').innerHTML = PARAR.map(t => `<li>${t}</li>`).join('');
 $('#compromiso').textContent = COMPROMISO;
 
 document.addEventListener('input', e => {
@@ -185,6 +239,7 @@ document.addEventListener('input', e => {
   if (!E || E.firmado) return;
   if (t.dataset.c) { E.c[t.dataset.c] = t.value; t.classList.remove('falta'); }
   else if (t.type === 'radio') { E[t.name[0]][t.name.slice(1)] = t.value; t.closest('.tarjeta').classList.remove('falta'); }
+  else if (t.id === 'leido') { E.leido = t.checked; $('#cajaLeido').classList.remove('falta'); }
   else if (t.id === 'conAcomp') { $('#datosAcomp').hidden = !t.checked; if (!t.checked) { E.c.acomp = E.c.acompDni = ''; volcar(); } }
   else return;
   guardar();
@@ -225,13 +280,14 @@ function volcar() {
   $$('input[type=radio]').forEach(r => { r.checked = E[r.name[0]][r.name.slice(1)] === r.value; });
   if (!$('#conAcomp').checked || E.c.acomp) $('#conAcomp').checked = !!E.c.acomp;
   $('#datosAcomp').hidden = !$('#conAcomp').checked;
+  $('#leido').checked = E.leido;
   $('#cajaManual').hidden = !!perfil?.nombre; $('#cajaYo').hidden = !perfil?.nombre;
   $('#yo').textContent = perfil?.nombre || '';
 }
 
 // ---------- Resultado: un solo NO detiene el trabajo ----------
 function problemas() {
-  return VERIF.filter((_, i) => E.v[i] === 'N').map(x => `${x[0]}: ${x[2]}`);
+  return [...VERIF.filter((_, i) => E.v[i] === 'N').map(x => x[0]), ...PASOS.filter((_, i) => E.p[i] === 'N').map(x => 'Control del paso: ' + x[0])];
 }
 function avisoResultado() {
   const m = problemas();
@@ -245,15 +301,15 @@ function mostrar(id) {
   $$('section').forEach(s => s.classList.toggle('activa', s.id === 'p-' + id));
   const num = typeof id === 'number';
   $('#pie').hidden = !num;
-  $('#avance').style.width = id === 'fin' ? '100%' : num ? (id + 1) * 30 + '%' : '0';
-  $('#subtitulo').textContent = num ? `Parte ${id + 1} de 3` : 'MYM Telecomunicaciones';
+  $('#avance').style.width = id === 'fin' ? '100%' : num ? (id + 1) * 18 + '%' : '0';
+  $('#subtitulo').textContent = num ? `Parte ${id + 1} de 5` : 'MYM Telecomunicaciones';
   $('#error').textContent = '';
   if (num) {
     paso = id; guardar();
     $('#btnAtras').style.visibility = id ? '' : 'hidden';
-    $('#btnSeguir').textContent = id === 2 ? 'Firmar ATS' : 'Siguiente';
+    $('#btnSeguir').textContent = id === 4 ? 'Firmar ATS' : 'Siguiente';
   }
-  if (id === 2) {
+  if (id === 4) {
     $('#resultado').innerHTML = avisoResultado();
     $('#nomFirma').textContent = E.c.nombre;
     $('#cajaAcomp').hidden = !E.c.acomp?.trim();
@@ -275,11 +331,14 @@ function validar() {
     // Quien escribió sus datos a mano no los vuelve a escribir en el siguiente ATS.
     if (!perfil?.nombre) { perfil = { ...perfil, nombre: E.c.nombre.trim(), dni: E.c.dni, placa: E.c.placa }; guardarEn('ats.perfil', perfil); volcar(); }
   }
-  if (paso === 1) {
-    const f = VERIF.map((_, i) => i).filter(i => !E.v[i]);
-    if (f.length) { f.forEach(i => $('#v' + i).classList.add('falta')); return fallo(f.length === 1 ? 'Falta 1 respuesta, marcada en rojo.' : `Faltan ${f.length} respuestas, marcadas en rojo.`, $('#v' + f[0])); }
+  if (paso === 1 || paso === 2) {
+    const g = paso === 1 ? 'v' : 'p', n = (paso === 1 ? VERIF : PASOS).length;
+    const f = [...Array(n).keys()].filter(i => !E[g][i]);
+    if (f.length) { f.forEach(i => $('#' + g + i).classList.add('falta')); return fallo(f.length === 1 ? 'Falta 1 respuesta, marcada en rojo.' : `Faltan ${f.length} respuestas, marcadas en rojo.`, $('#' + g + f[0])); }
+    if (paso === 2 && E.c.otros?.trim() && !E.c.otrosControl?.trim()) return fallo('Escribe cómo vas a controlar el otro peligro.', $('[data-c="otrosControl"]'));
   }
-  if (paso === 2) {
+  if (paso === 3 && !E.leido) { $('#cajaLeido').classList.add('falta'); return fallo('Marca la casilla para continuar.', $('#cajaLeido')); }
+  if (paso === 4) {
     if (!lzTec.hay) return fallo('Falta tu firma en el recuadro.', $('#lzTec'));
     if (E.c.acomp?.trim() && !lzAco.hay) return fallo('Falta la firma del acompañante.', $('#lzAco'));
   }
@@ -288,7 +347,7 @@ function validar() {
 $('#btnAtras').onclick = () => mostrar(paso - 1);
 $('#btnSeguir').onclick = () => {
   if (!validar()) return;
-  if (paso < 2) return mostrar(paso + 1);
+  if (paso < 4) return mostrar(paso + 1);
   E.firma = lzTec.imagen(); E.firmaAco = E.c.acomp?.trim() ? lzAco.imagen() : '';
   E.t1 = lzTec.datos(); E.t2 = E.firmaAco ? lzAco.datos() : 0;
   E.firmado = new Date().toISOString(); E.enviado = false;
@@ -363,20 +422,24 @@ async function dibujar() {
   x.fillText(mal.length ? 'RESULTADO: NO EMPEZAR EL TRABAJO. AVISAR AL SUPERVISOR' : 'RESULTADO: CONFORME PARA EMPEZAR', M + 8, y + 7); y += 30;
 
   const c = E.c, m4 = [110, A / 2 - 110, 110, A / 2 - 110];
-  titulo('1. Trabajo');
+  titulo('1. Datos generales');
   fila(['Técnico', c.nombre, 'DNI', c.dni], m4); fila(['Cargo', c.cargo || 'Técnico', 'Unidad / placa', [c.unidad, c.placa].filter(Boolean).join(' · ') || '-'], m4);
   fila(['Trabajo', c.trabajo, 'N.º de orden', c.orden], m4);
   if (c.abonado) fila(['Abonado', c.abonado], [110, A - 110]);
   fila(['Dirección', c.direccion, 'Fecha y hora', new Date(E.firmado).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })], m4);
   fila(['Supervisor', c.supervisor, 'Celular', c.telSup || '-'], m4);
   if (c.acomp?.trim()) fila(['Acompañante', c.acomp, 'DNI', c.acompDni], m4);
-  titulo('2. Peligros y controles');
-  const a2 = [118, 190, A - 380, 72]; fila(['Tema', 'Peligro', 'Control', '¿Cumple?'], a2, { cab: 1 });
-  VERIF.forEach((v, i) => fila([v[0], v[1], v[2], { S: 'SÍ', N: 'NO', X: 'No aplica' }[E.v[i]]], a2));
-  if (c.otros?.trim()) { y += 6; parrafo('Otro peligro y su control: ' + c.otros); }
-  titulo('3. Compromiso y firmas');
+  titulo('2. EPP, herramientas y equipos');
+  const a2 = [A - 300, 230, 70]; let k = 0;
+  for (const [g, l] of GRUPOS) { fila([g, 'Cuándo se usa', 'Estado'], a2, { cab: 1, t: 10.5 }); for (const v of l) fila([v[0], v[1], { S: 'SÍ', N: 'NO', X: 'N/A' }[E.v[k++]]], a2, { t: 10.5 }); }
+  titulo('3. Pasos, peligros, riesgos y controles');
+  const a3 = [122, 118, 118, 48, A - 480, 74], t = 10; fila(['Paso', 'Peligro', 'Riesgo', 'Nivel', 'Control', 'Estado'], a3, { cab: 1, t });
+  PASOS.forEach((p, i) => fila([`${i + 1}. ${p[0]}`, p[1], p[2], p[3], p[4], { S: 'CUMPLE', N: 'NO PUEDE', X: 'N/A' }[E.p[i]]], a3, { t }));
+  y += 6; parrafo('Otros peligros: ' + (c.otros?.trim() || 'ninguno')); if (c.otros?.trim()) parrafo('Control: ' + c.otrosControl);
+  titulo('4. Cuándo detener el trabajo');
+  PARAR.forEach(p => parrafo('- ' + p)); parrafo('Emergencias: SAMU 106, Bomberos 116, Policía 105. El técnico declaró haber leído esta sección.');
+  titulo('5. Compromiso y firmas');
   parrafo(COMPROMISO);
-  parrafo('Emergencias: SAMU 106, Bomberos 116, Policía 105.');
   cabe(150); y += 8;
   const fs = [[f1, 'Técnico', c.nombre, c.dni], ...(c.acomp?.trim() ? [[f2, 'Acompañante', c.acomp, c.acompDni]] : []), [null, 'V.º B.º supervisor', c.supervisor, '']], an = A / fs.length;
   fs.forEach(([im, rol, nom, dni], i) => {
@@ -433,8 +496,8 @@ $('#btnNuevo').onclick = () => { if (!E.enviado && !confirm('Este ATS todavía n
 
 // ---------- Envío por link ----------
 // El documento viaja comprimido después del # del link: no pasa por ningún servidor.
-// Si cambia VERIF, subir FORMATO: un link viejo no debe mostrarse con textos nuevos.
-const FORMATO = 2;
+// Si cambian GRUPOS, PASOS o PARAR, subir FORMATO: un link viejo no debe mostrarse con textos nuevos.
+const FORMATO = 3;
 const textoEnvio = () => `ATS de ${E.c.nombre}, orden ${E.c.orden}, ${fechaPe(E.c.fecha)}. ${problemas().length ? 'NO EMPEZAR: hay puntos sin cumplir.' : 'Conforme para empezar.'}`;
 const aB64 = u => { let s = ''; for (const b of u) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const pasar = async (datos, flujo) => new Uint8Array(await new Response(new Blob([datos]).stream().pipeThrough(flujo)).arrayBuffer());
@@ -445,7 +508,7 @@ async function prepararEnlace() {
   $('#btnLinkWa').hidden = $('#btnLinkCopiar').hidden = !hay;
   if (!hay) return;
   $('#btnLinkWa').disabled = $('#btnLinkCopiar').disabled = true;
-  const crudo = new TextEncoder().encode(JSON.stringify({ f: FORMATO, c: E.c, v: VERIF.map((_, i) => E.v[i]).join(''), d: E.firmado, t1: E.t1, t2: E.t2 }));
+  const crudo = new TextEncoder().encode(JSON.stringify({ f: FORMATO, c: E.c, v: VERIF.map((_, i) => E.v[i]).join(''), p: PASOS.map((_, i) => E.p[i]).join(''), d: E.firmado, t1: E.t1, t2: E.t2 }));
   // Los celulares sin CompressionStream (iPhone anterior a iOS 16.4) mandan el link sin comprimir.
   const hash = window.CompressionStream ? '#d=' + aB64(await pasar(crudo, new CompressionStream('deflate-raw'))) : '#j=' + aB64(crudo);
   enlace = location.origin + location.pathname + hash;
@@ -473,8 +536,8 @@ async function abrirRecibido() {
     if (location.hash.startsWith('#d=')) u = await pasar(u, new DecompressionStream('deflate-raw'));
     const r = JSON.parse(new TextDecoder().decode(u));
     if (r.f !== FORMATO) throw new Error('formato');
-    if (!/^[SNX]+$/.test(r.v) || r.v.length !== VERIF.length) throw new Error('incompleto');
-    E = { c: r.c, v: [...r.v], firmado: r.d, firma: deTrazos(r.t1), firmaAco: r.t2 ? deTrazos(r.t2) : '' };
+    if (!/^[SNX]+$/.test(r.v + r.p) || r.v.length !== VERIF.length || r.p.length !== PASOS.length) throw new Error('incompleto');
+    E = { c: r.c, v: [...r.v], p: [...r.p], firmado: r.d, firma: deTrazos(r.t1), firmaAco: r.t2 ? deTrazos(r.t2) : '' };
     const m = problemas(), c = E.c;
     $('#verResumen').innerHTML = (m.length ? `<div class="aviso mal">NO EMPEZAR EL TRABAJO. No cumple:<ul>${m.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '<div class="aviso ok">Conforme para empezar</div>')
       + `<div class="tarjeta"><div class="tit">${esc(c.nombre)}</div>${esc(c.trabajo)}<br>Orden ${esc(c.orden)}${c.abonado ? `<br>Abonado ${esc(c.abonado)}` : ''}<br>${esc(c.direccion)}<br><span class="peque">Firmado el ${esc(new Date(r.d).toLocaleString('es-PE'))}</span></div>`;
@@ -511,7 +574,7 @@ $('#btnEntrar').onclick = async () => {
 };
 $('#dniEntrada').onkeydown = e => { if (e.key === 'Enter') $('#btnEntrar').click(); };
 $('#btnManual').onclick = () => { perfil = { dni: $('#dniEntrada').value.trim() }; empezar(true); };
-$('#btnOtro').onclick = () => { localStorage.removeItem('ats.perfil'); localStorage.removeItem('ats.borrador2'); localStorage.removeItem('ats.ordenes'); perfil = E = ordenes = null; $('#dniEntrada').value = ''; mostrar('entrada'); };
+$('#btnOtro').onclick = () => { localStorage.removeItem('ats.perfil'); localStorage.removeItem('ats.borrador3'); localStorage.removeItem('ats.ordenes'); perfil = E = ordenes = null; $('#dniEntrada').value = ''; mostrar('entrada'); };
 
 function empezar(deCero) {
   if (deCero) { E = nuevo(); $('#conAcomp').checked = false;$$('.falta').forEach(x => x.classList.remove('falta')); }
